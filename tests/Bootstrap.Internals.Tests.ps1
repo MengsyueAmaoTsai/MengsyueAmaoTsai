@@ -23,6 +23,101 @@ Describe 'Assert-NativeCommandSuccess' {
     }
 }
 
+Describe 'Add-ServiceDependency' {
+
+    BeforeEach {
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Write-BootstrapperStatus { }
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe { $global:LASTEXITCODE = 0 }
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-Service { [pscustomobject]@{ Name = $Name; Status = 'Running' } }
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-ItemProperty { [pscustomobject]@{ DependOnService = @('Existing') } }
+    }
+
+    It '從服務的 registry key 讀取既有相依' {
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Existing'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Get-ItemProperty -Times 1 -Exactly `
+            -ParameterFilter { $LiteralPath -eq 'HKLM:\SYSTEM\CurrentControlSet\Services\Sonar' }
+    }
+
+    It '相依都已設定時回報 OK 且不呼叫 sc.exe' {
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'EXISTING'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 0 -Exactly
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Write-BootstrapperStatus -Times 1 -Exactly `
+            -ParameterFilter { $Level -eq 'OK' -and $Message -eq 'SonarQube dependencies already configured' }
+    }
+
+    It '補上缺的相依並保留既有相依' {
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Existing', 'MSSQL$SQLEXPRESS'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 1 -Exactly `
+            -ParameterFilter { ($args -join ' ') -eq 'config Sonar depend= Existing/MSSQL$SQLEXPRESS' }
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Write-BootstrapperStatus -Times 1 -Exactly `
+            -ParameterFilter { $Level -eq 'OK' -and $Message -eq 'SonarQube now depends on MSSQL$SQLEXPRESS' }
+    }
+
+    It '沒有既有相依時只設定指定的相依' {
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-ItemProperty { [pscustomobject]@{ ImagePath = 'sonar.exe' } }
+
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 1 -Exactly `
+            -ParameterFilter { ($args -join ' ') -eq 'config Sonar depend= Database' }
+    }
+
+    It '被相依的服務不存在時回報 WARN 且不呼叫 sc.exe' {
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-Service { $null } -ParameterFilter { $Name -eq 'Absent' }
+
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Absent'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 0 -Exactly
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Write-BootstrapperStatus -Times 1 -Exactly `
+            -ParameterFilter { $Level -eq 'WARN' -and $Message -eq 'SonarQube dependency not found' -and $Detail -contains 'Absent' }
+    }
+
+    It '有服務群組相依時回報 WARN 且不修改，避免群組被清掉' {
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-ItemProperty {
+            [pscustomobject]@{ DependOnService = @('Existing'); DependOnGroup = @('NetworkProvider') }
+        }
+
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 0 -Exactly
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Write-BootstrapperStatus -Times 1 -Exactly `
+            -ParameterFilter { $Level -eq 'WARN' -and $Detail -contains 'Database' }
+    }
+
+    It 'sc.exe 回傳非 0 時 throw' {
+        Mock -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe { $global:LASTEXITCODE = 5 }
+
+        {
+            InModuleScope MengsyueAmaoTsai.Bootstrap {
+                Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+            }
+        } | Should -Throw '*Configure SonarQube dependencies failed. ExitCode=5*'
+    }
+
+    It '-WhatIf 不呼叫 sc.exe' {
+        InModuleScope MengsyueAmaoTsai.Bootstrap {
+            Add-ServiceDependency -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database' -WhatIf
+        }
+
+        Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap sc.exe -Times 0 -Exactly
+    }
+}
+
 Describe 'Set-GitGlobalConfiguration' {
 
     BeforeEach {

@@ -52,9 +52,10 @@ $remoteConfigFiles = @(
     }
 )
 
-# 選用服務：存在就確保啟動，不存在則跳過。
+# 選用服務：存在就確保啟動，不存在則跳過。DependsOn 列出必須先啟動的服務。
 $managedServices = @(
-    @{ Name = 'SonarQube'; DisplayName = 'SonarQube' }
+    # SQL Server Express 是延遲啟動，沒有相依的話開機時 SonarQube 會先起來、連不上資料庫就停止。
+    @{ Name = 'SonarQube'; DisplayName = 'SonarQube'; DependsOn = @('MSSQL$SQLEXPRESS') }
     @{ Name = 'W3SVC'; DisplayName = 'IIS' }
     @{ Name = 'vstsagent.richill-capital.Default.FUTURESAI-DEV-M'; DisplayName = 'Azure DevOps Agent' }
 )

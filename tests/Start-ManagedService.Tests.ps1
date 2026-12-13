@@ -81,5 +81,50 @@ Describe 'Start-ManagedService' {
 
             Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Start-Service -Times 0 -Exactly
         }
+
+        It '沒有 DependsOn 時不設定相依' {
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency { }
+
+            Start-ManagedService -Name 'StoppedService' -DisplayName 'Stopped Service'
+
+            Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency -Times 0 -Exactly
+        }
+    }
+
+    Context '有 DependsOn' {
+
+        BeforeEach {
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency { }
+        }
+
+        It '服務已停止時先設定相依再啟動' {
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-Service { [pscustomobject]@{ Name = 'Sonar'; Status = 'Stopped' } }
+            $script:calls = [System.Collections.Generic.List[string]]::new()
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency { $script:calls.Add('Add-ServiceDependency') }
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Start-Service { $script:calls.Add('Start-Service') }
+
+            Start-ManagedService -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+
+            Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency -Times 1 -Exactly `
+                -ParameterFilter { $Name -eq 'Sonar' -and $DisplayName -eq 'SonarQube' -and $DependsOn -contains 'Database' }
+            $script:calls | Should -Be @('Add-ServiceDependency', 'Start-Service')
+        }
+
+        It '服務已在執行時也設定相依，下次開機生效' {
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-Service { [pscustomobject]@{ Name = 'Sonar'; Status = 'Running' } }
+
+            Start-ManagedService -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+
+            Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency -Times 1 -Exactly
+            Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Start-Service -Times 0 -Exactly
+        }
+
+        It '服務不存在時不設定相依' {
+            Mock -ModuleName MengsyueAmaoTsai.Bootstrap Get-Service { $null }
+
+            Start-ManagedService -Name 'Sonar' -DisplayName 'SonarQube' -DependsOn 'Database'
+
+            Should -Invoke -ModuleName MengsyueAmaoTsai.Bootstrap Add-ServiceDependency -Times 0 -Exactly
+        }
     }
 }

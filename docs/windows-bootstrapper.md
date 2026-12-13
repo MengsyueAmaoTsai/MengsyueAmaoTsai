@@ -13,6 +13,16 @@
 
 這些本機檔案會被直接覆蓋。下載內容會先寫入暫存檔，通過 JSON 或 PowerShell 語法驗證後才取代現有設定。
 
+Bootstrapper 也會確保下列選用的 Windows services 在執行中。服務不存在就略過；有列出相依時，先把相依寫進服務設定（`sc.exe config <服務> depend=`），讓 Windows 先啟動被相依的服務：
+
+| 服務 | 名稱 | 相依 |
+| --- | --- | --- |
+| SonarQube | `SonarQube` | `MSSQL$SQLEXPRESS`（SQL Server Express） |
+| IIS | `W3SVC` | |
+| Azure DevOps Agent | `vstsagent.richill-capital.Default.FUTURESAI-DEV-M` | |
+
+相依只會補上缺的，不會移除既有相依；服務已在執行時也會設定，下次開機生效。被相依的服務不存在，或服務有服務群組相依（`sc.exe` 會整份取代而清掉群組）時，會回報 `[WARN]` 並不修改。
+
 ## 執行前準備
 
 - 使用 Windows PowerShell 或 PowerShell 7。
@@ -63,6 +73,8 @@ Bootstrapper 下載的是遠端內容，不是目前 working tree。只有存在
      [OK] Gpg4win installed
      [OK] GPG agent running
      [OK] SSH agent already running
+     [OK] SonarQube dependencies already configured
+     [OK] SonarQube already running
 
    :: Git
      [OK] Global settings configured
@@ -76,6 +88,16 @@ Bootstrapper 下載的是遠端內容，不是目前 working tree。只有存在
 5. 關閉目前的 Windows Terminal 或 VS Code terminal，重新開啟新的 terminal session。
 
 PowerShell profile 只會在新的 session 啟動時載入，因此執行 bootstrapper 的既有 prompt 不一定會立即改變。
+
+## 登入時自動執行
+
+以系統管理員身分執行 `scripts\Install-Bootstrapper.ps1`，會把 `src\Bootstrappers\Windows` 複製到 `C:\Bootstrapper`，並建立排程工作 `\MengsyueAmaoTsai\Bootstrapper`：登入時以最高權限執行 `C:\Bootstrapper\Start-Bootstrapper.ps1`。
+
+```powershell
+& .\scripts\Install-Bootstrapper.ps1
+```
+
+遠端設定檔每次執行都從 `master` 下載，但 `Start-Bootstrapper.ps1` 與模組本身是 `C:\Bootstrapper` 裡的複本。修改了這兩者（例如 `$managedServices` 或模組函式）之後，要重新執行 `Install-Bootstrapper.ps1` 才會套用到排程工作。
 
 ## 驗證安裝結果
 
@@ -134,6 +156,18 @@ Repository 管理的 profile 會使用跨 process mutex 序列化 Terminal-Icons
 
 Bootstrapper 使用停止於錯誤的執行模式。任何下載、驗證、檔案寫入或 Windows service 設定失敗時，後續步驟都不會繼續。請處理畫面上顯示的第一個錯誤後重新執行。
 
+### SonarQube 開機後自己停止
+
+SonarQube 的資料庫是本機 SQL Server Express（`127.0.0.1:1433`）。SQL Server Express 是「自動（延遲啟動）」，開機後兩分多鐘才接受連線；SonarQube 若先啟動，Web Server 連不上資料庫就會停止，`C:\sonarqube\logs\web.log` 會出現 `Fail to connect to database` 與 `Connection refused`。
+
+Bootstrapper 會把 `MSSQL$SQLEXPRESS` 設為 SonarQube 的相依，之後 Windows 會先啟動 SQL Server。確認相依已設定：
+
+```powershell
+sc.exe qc SonarQube
+```
+
+`DEPENDENCIES` 應列出 `MSSQL$SQLEXPRESS`。設定相依之後，要停止 SQL Server 得先停止 SonarQube，或使用 `Stop-Service 'MSSQL$SQLEXPRESS' -Force` 一併停止。
+
 ### PowerShell 阻擋 script 執行
 
 可以在不修改永久 execution policy 的情況下執行：
@@ -158,7 +192,7 @@ src/Bootstrappers/Windows/
 
 模組與入口腳本同層，因此 repository 內與部署到 `C:\Bootstrapper` 之後都是同一條匯入路徑。
 
-新增一個遠端設定檔或選用服務時，只需要在 `Start-Bootstrapper.ps1` 的 `$remoteConfigFiles` 或 `$managedServices` 加一筆資料，不需要新增腳本。
+新增一個遠端設定檔或選用服務時，只需要在 `Start-Bootstrapper.ps1` 的 `$remoteConfigFiles` 或 `$managedServices` 加一筆資料，不需要新增腳本。服務必須在其他服務之後啟動時，在該筆資料加上 `DependsOn = @('<服務名稱>')`。
 
 ## 開發與驗證
 
