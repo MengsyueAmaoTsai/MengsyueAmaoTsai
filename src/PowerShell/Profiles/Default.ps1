@@ -123,8 +123,34 @@ if ($host.Name -eq 'ConsoleHost' -and -not (Get-Module -Name PSReadLine)) {
     Import-Module PSReadLine -ErrorAction SilentlyContinue
 }
 
-# 設定 PSReadLine
+# PSReadLine options. Predictions throw when output is redirected (for example `pwsh -Command ... > file`), so skip them there.
 if (Get-Command Set-PSReadLineOption -ErrorAction SilentlyContinue) {
+    if ($Host.UI.SupportsVirtualTerminal -and -not [Console]::IsOutputRedirected) {
+        Set-PSReadLineOption -PredictionSource History -PredictionViewStyle ListView
+    }
+
+    Set-PSReadLineOption -HistorySearchCursorMovesToEnd
+
+    # While the prediction list is open, the built-in history functions move through the list instead of searching by
+    # prefix. Close the list for the search, and use Ctrl+Up/Down to pick from it.
+    Set-PSReadLineKeyHandler -Chord UpArrow -BriefDescription HistoryPrefixSearchBackward -ScriptBlock {
+        param($key, $arg)
+
+        $viewStyle = (Get-PSReadLineOption).PredictionViewStyle
+        Set-PSReadLineOption -PredictionViewStyle InlineView
+        [Microsoft.PowerShell.PSConsoleReadLine]::HistorySearchBackward($key, $arg)
+        Set-PSReadLineOption -PredictionViewStyle $viewStyle
+    }
+    Set-PSReadLineKeyHandler -Chord DownArrow -BriefDescription HistoryPrefixSearchForward -ScriptBlock {
+        param($key, $arg)
+
+        $viewStyle = (Get-PSReadLineOption).PredictionViewStyle
+        Set-PSReadLineOption -PredictionViewStyle InlineView
+        [Microsoft.PowerShell.PSConsoleReadLine]::HistorySearchForward($key, $arg)
+        Set-PSReadLineOption -PredictionViewStyle $viewStyle
+    }
+    Set-PSReadLineKeyHandler -Chord Ctrl+UpArrow -Function PreviousSuggestion
+    Set-PSReadLineKeyHandler -Chord Ctrl+DownArrow -Function NextSuggestion
 }
 
 function Reset-TerminalIconsUserCache {
