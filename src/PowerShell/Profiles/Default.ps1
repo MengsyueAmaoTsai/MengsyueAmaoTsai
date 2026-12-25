@@ -1,10 +1,6 @@
-﻿Set-StrictMode -Version Latest # 啟用最嚴格語法/變數檢查，避免因拼字或未初始化變數造成交易腳本誤判
-$ErrorActionPreference = 'Stop'  # 將非終止錯誤改為終止錯誤，確保流程在異常時立即停止
-# =====================================================================================================================
+﻿# =====================================================================================================================
 # Global Setup
 # =====================================================================================================================
-$PSNativeCommandUseErrorActionPreference = $true  # 讓原生命令也遵守 Stop 行為，避免外部工具失敗卻被忽略
-
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()  # 強制主控台 UTF-8，避免中文/符號亂碼導致日誌難以追查
 $OutputEncoding = [System.Text.UTF8Encoding]::new()  # 統一管線輸出編碼，降低跨工具資料交換失真
 
@@ -178,7 +174,7 @@ function Reset-TerminalIconsUserCache {
         return $null
     }
 
-    Move-Item -LiteralPath $cachePath -Destination $backupPath -Force
+    Move-Item -LiteralPath $cachePath -Destination $backupPath -Force -ErrorAction Stop
     $backupPath
 }
 
