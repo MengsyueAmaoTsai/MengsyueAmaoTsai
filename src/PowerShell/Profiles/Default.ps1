@@ -208,9 +208,12 @@ function Import-TerminalIconsSafely {
     }
 }
 
-# Terminal-Icons 會在匯入時重寫共用的 CLIXML 快取；序列化匯入以避免多個終端同時寫壞檔案。
-if (Get-Module -ListAvailable -Name Terminal-Icons) {
-    Import-TerminalIconsSafely
+# Terminal-Icons rewrites a shared CLIXML cache on import, so the import is serialized to keep terminals from corrupting it.
+# It only affects how directory listings look, so it waits for the first idle prompt instead of delaying startup.
+Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -SupportEvent -Action {
+    if (Get-Module -ListAvailable -Name Terminal-Icons) {
+        Import-TerminalIconsSafely
+    }
 }
 
 # 載入 WebAdminstration
