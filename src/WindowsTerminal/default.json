@@ -34,7 +34,8 @@
             "elevate": true,
             "font": 
             {
-                "face": "CaskaydiaCove Nerd Font"
+                "face": "CaskaydiaCove Nerd Font",
+                "size": 9
             }
         },
         "list": 
