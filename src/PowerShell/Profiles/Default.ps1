@@ -35,8 +35,24 @@ function Add-PathEntry {
     $env:PATH += ";$Directory"
 }
 
+# Looks a file up in the PATH directories directly. Get-Command also searches every module when a name is not found,
+# which costs tens of milliseconds per miss.
+function Test-PathCommand {
+    param(
+        [Parameter(Mandatory)] [string]$FileName
+    )
+
+    foreach ($directory in $env:PATH.Split(';', [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ([IO.File]::Exists([IO.Path]::Combine($directory, $FileName))) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
 # MSBuild：已可從 PATH 解析（例如已寫入 user 環境變數）就不必再呼叫 vswhere。
-if (-not (Get-Command MSBuild.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'MSBuild.exe')) {
     $vswherePath = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 
     if (Test-Path $vswherePath) {
@@ -49,7 +65,7 @@ if (-not (Get-Command MSBuild.exe -ErrorAction SilentlyContinue)) {
 }
 
 # tlbimp：遞迴掃描整個 Windows SDK 目錄很慢，已可從 PATH 解析就直接跳過掃描。
-if (-not (Get-Command tlbimp.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'tlbimp.exe')) {
     $windowsSdkPath = "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows"
 
     if (Test-Path $windowsSdkPath) {
@@ -62,12 +78,12 @@ if (-not (Get-Command tlbimp.exe -ErrorAction SilentlyContinue)) {
 }
 
 # cTrader CLI：安裝在 %LOCALAPPDATA%\Programs\cTrader CLI，目錄名固定，直接加入 PATH。
-if (-not (Get-Command ctrader-cli.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'ctrader-cli.exe')) {
     Add-PathEntry -Directory (Join-Path $env:LOCALAPPDATA 'Programs\cTrader CLI')
 }
 
 # Nodepad++ CLI：安裝在 %ProgramFiles%\Notepad++，目錄名固定，直接加入 PATH。
-if (-not (Get-Command npp.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'npp.exe')) {
     Add-PathEntry -Directory (Join-Path $env:ProgramFiles 'Notepad++')
 }
 
@@ -75,21 +91,21 @@ if (-not (Get-Command npp.exe -ErrorAction SilentlyContinue)) {
 # %LOCALAPPDATA%\Android\Sdk；有設 ANDROID_HOME 時以它為準。
 $androidSdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 
-if (-not (Get-Command adb.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'adb.exe')) {
     Add-PathEntry -Directory (Join-Path $androidSdk 'platform-tools')
 }
 
-if (-not (Get-Command emulator.exe -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'emulator.exe')) {
     Add-PathEntry -Directory (Join-Path $androidSdk 'emulator')
 }
 
-if (-not (Get-Command avdmanager.bat -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'avdmanager.bat')) {
     Add-PathEntry -Directory (Join-Path $androidSdk 'cmdline-tools\latest\bin')
 }
 
 # Android build-tools：apksigner、aapt2、zipalign，用來檢查 dotnet publish 產出的 APK 簽章與 manifest。目錄名是版本號、
 # 可能多版並存，取版本最新的一個。
-if (-not (Get-Command apksigner.bat -ErrorAction SilentlyContinue)) {
+if (-not (Test-PathCommand -FileName 'apksigner.bat')) {
     $buildTools = Get-ChildItem -LiteralPath (Join-Path $androidSdk 'build-tools') -Directory -ErrorAction SilentlyContinue |
         Sort-Object -Property { $version = $null; if ([version]::TryParse($_.Name, [ref]$version)) { $version } else { [version]'0.0' } } -Descending |
         Select-Object -First 1
@@ -102,9 +118,9 @@ if (-not (Get-Command apksigner.bat -ErrorAction SilentlyContinue)) {
 # =====================================================================================================================
 # Import Modules
 # =====================================================================================================================
-# 載入 PSReadLine
-if ((Get-Module -ListAvailable -Name PSReadLine) -and $host.Name -eq 'ConsoleHost') {
-    Import-Module PSReadLine
+# Interactive sessions already have PSReadLine loaded, so only import it when it is missing.
+if ($host.Name -eq 'ConsoleHost' -and -not (Get-Module -Name PSReadLine)) {
+    Import-Module PSReadLine -ErrorAction SilentlyContinue
 }
 
 # 設定 PSReadLine
